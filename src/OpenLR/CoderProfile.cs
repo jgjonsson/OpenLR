@@ -93,6 +93,15 @@ namespace OpenLR
         public bool UseProjectionCandidates { get; set; } = false;
 
         /// <summary>
+        /// Gets or sets whether the decoder compares the length of the path between two consecutive LRPs, and only
+        /// that path, with the distance to next point (White Paper 12.1, Step 6). When true, the candidate line of an
+        /// intermediate LRP node is not counted for the leg ending at that LRP, and a leg starting at a projected
+        /// intermediate LRP is measured from the projection point. Default false keeps the original behaviour, which
+        /// measures the route including the outgoing line of the next LRP.
+        /// </summary>
+        public bool MeasureLegLengthBetweenLrps { get; set; } = false;
+
+        /// <summary>
         /// Gets the maximum search (time or distance depending on used profile).
         /// </summary>
         public float MaxSearch

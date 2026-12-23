@@ -115,6 +115,12 @@ namespace OpenLR.Referenced.Codecs
                         continue;
                     }
 
+                    // White Paper 12.1, Step 6: "the length of the path between two subsequent LRPs" is checked
+                    // against the DNP. Measured here, before the start vertex of a projected source is replaced below.
+                    var lengthBetweenLrps = coder.Profile.MeasureLegLengthBetweenLrps
+                        ? LengthBetweenLrps(coder, candidate.Route, targetIsLast)
+                        : (float?)null;
+
                     if (idx > 0 && candidate.Route.Vertices[0] == Itinero.Constants.NO_VERTEX)
                     {
                         // the source is a projection point of an intermediate LRP. The previous segment ends at the
@@ -132,7 +138,7 @@ namespace OpenLR.Referenced.Codecs
                     // calculate bearing and compare with reference bearing.
 
                     // calculate distance and compare with distancetonext.
-                    var distance = candidate.Route.GetCoordinates(coder.Router.Db).Length();
+                    var distance = lengthBetweenLrps ?? candidate.Route.GetCoordinates(coder.Router.Db).Length();
                     var expectedDistance = source.DistanceToNext;
 
                     // default a perfect score, only compare large distances.
@@ -218,6 +224,23 @@ namespace OpenLR.Referenced.Codecs
             lineLocation.NegativeOffsetPercentage = location.NegativeOffsetPercentage ?? 0;
 
             return lineLocation;
+        }
+
+        /// <summary>
+        /// Returns the length of the path between the source and the target LRP of a leg (White Paper 12.1, Step 6).
+        /// A route to an intermediate LRP node still ends with the candidate line of that LRP (it is stripped once
+        /// the leg is chosen), that line belongs to the next leg and is not counted. A projected source or target
+        /// is measured from or to the projection point.
+        /// </summary>
+        private static float LengthBetweenLrps(Coder coder, ReferencedLine route, bool targetIsLast)
+        {
+            var count = route.Vertices.Length;
+            if (!targetIsLast && route.Vertices[count - 1] != Itinero.Constants.NO_VERTEX)
+            {
+                count--;
+            }
+
+            return route.GetCoordinates(coder.Router.Db, 0, count).Length();
         }
 
         /// <summary>

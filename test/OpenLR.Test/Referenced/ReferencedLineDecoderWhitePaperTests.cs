@@ -389,6 +389,79 @@ namespace OpenLR.Test.Referenced
 
         #endregion
 
+        #region Fix 5 - Step 6: length of the path between two LRPs
+
+        /// <summary>
+        /// White Paper 12.1, Step 6: "the length of the path between two subsequent LRPs" is checked against the DNP.
+        /// For an intermediate LRP on a node, the route of the leg ending there still contains the candidate line of
+        /// that LRP (its outgoing line, stripped once the leg is chosen). That line belongs to the next leg. When it
+        /// is long, counting it makes every route of the leg look far too long and the location cannot be decoded.
+        ///
+        /// Network:   A ======== (2 km) ======== N ======== (2 km) ======== C
+        ///            LRP1                      LRP2                       LRP3
+        ///
+        /// With <see cref="CoderProfile.MeasureLegLengthBetweenLrps"/> the leg A -> N is measured as 2 km and matches
+        /// its DNP.
+        /// </summary>
+        [Test]
+        public void Decode_IntermediateLrpNodeWithLongOutgoingLine_MeasuresLegBetweenLrps()
+        {
+            var network = BuildLongLinesNetwork();
+            var location = BuildLongLinesLocation(network);
+
+            var profile = new OsmCoderProfile { MeasureLegLengthBetweenLrps = true };
+            var decoded = ReferencedLineCodec.Decode(location, new Coder(network.Db, profile));
+
+            Assert.IsNotNull(decoded, "the leg A -> N matches its DNP once N -> C is not counted.");
+            Assert.AreEqual(new[] { network.Vertex("A"), network.Vertex("N"), network.Vertex("C") }, decoded.Vertices);
+            Assert.AreEqual(new[] { network.Edge("A", "N"), network.Edge("N", "C") }, decoded.Edges);
+            AssertConnected(network, decoded);
+        }
+
+        /// <summary>
+        /// Same network and location reference without the option (the original behaviour): the leg A -> N is measured
+        /// including N -> C (4 km against a DNP of 2 km), it is rejected and the location does not decode. This
+        /// documents why the option exists.
+        /// </summary>
+        [Test]
+        public void Decode_IntermediateLrpNodeWithLongOutgoingLine_WithoutOption_CountsNextLineAndFails()
+        {
+            var network = BuildLongLinesNetwork();
+            var location = BuildLongLinesLocation(network);
+
+            var decoded = ReferencedLineCodec.Decode(location, new Coder(network.Db, new OsmCoderProfile()));
+
+            Assert.IsNull(decoded);
+        }
+
+        private static SyntheticNetwork BuildLongLinesNetwork()
+        {
+            return new SyntheticNetwork()
+                .Node("A", 51.000f, 4.000f)
+                .Node("N", 51.018f, 4.000f) // ~2 km north of A.
+                .Node("C", 51.036f, 4.000f) // ~2 km north of N.
+                .Road("A", "N")
+                .Road("N", "C")
+                .Build();
+        }
+
+        private static LineLocation BuildLongLinesLocation(SyntheticNetwork network)
+        {
+            var a = network.Location("A");
+            var n = network.Location("N");
+            var c = network.Location("C");
+            return new LineLocation()
+            {
+                First = Lrp(a, Bearing(a, n), Coordinate.DistanceEstimateInMeter(a, n)),
+                Intermediate = new[] { Lrp(n, Bearing(n, c), Coordinate.DistanceEstimateInMeter(n, c)) },
+                Last = Lrp(c, Bearing(c, n), 0),
+                NegativeOffsetPercentage = 0,
+                PositiveOffsetPercentage = 0
+            };
+        }
+
+        #endregion
+
         #region Helpers
 
         private static LocationReferencePoint Lrp(Coordinate coordinate, float bearing, float distanceToNext)
