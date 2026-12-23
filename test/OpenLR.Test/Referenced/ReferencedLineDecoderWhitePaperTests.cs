@@ -460,6 +460,109 @@ namespace OpenLR.Test.Referenced
             };
         }
 
+        /// <summary>
+        /// White Paper 12.1, Step 6, for an intermediate LRP that is a projection point (Step 3, no node within the
+        /// candidate radius). Both legs touch the line the LRP is projected onto:
+        /// - the leg ending at the LRP is measured up to the projection point (its line is not stripped, it ends
+        ///   mid-line);
+        /// - the leg starting at the LRP is measured from the projection point, not from the start node of the line
+        ///   (that start node is only put in place afterwards so the legs can be concatenated, Step 7).
+        ///
+        /// Network:   A -- U =================== M (~3.2 km) =================== LRP2 -- V -- C
+        ///            LRP1                                                     (~210 m)     LRP3
+        ///
+        /// With <see cref="CoderProfile.MeasureLegLengthBetweenLrps"/> both legs match their DNPs exactly.
+        /// </summary>
+        [Test]
+        public void Decode_IntermediateLrpProjectedOnLongLine_MeasuresLegsToAndFromProjectionPoint()
+        {
+            var network = BuildLongProjectedLineNetwork();
+            var location = BuildLongProjectedLineLocation(network);
+
+            var profile = new OsmCoderProfile { MeasureLegLengthBetweenLrps = true };
+            var decoded = ReferencedLineCodec.Decode(location, new Coder(network.Db, profile));
+
+            Assert.IsNotNull(decoded, "both legs match their DNP when measured between the LRPs.");
+            Assert.AreEqual(new[]
+            {
+                network.Vertex("A"), network.Vertex("U"), network.Vertex("V"), network.Vertex("C")
+            }, decoded.Vertices, "the projected join point is replaced by the shared start node U of line M.");
+            Assert.AreEqual(new[]
+            {
+                network.Edge("A", "U"), network.Edge("U", "V"), network.Edge("V", "C")
+            }, decoded.Edges);
+            AssertConnected(network, decoded);
+        }
+
+        /// <summary>
+        /// Same network and location reference without the option (the original behaviour): the leg LRP2 -> C is
+        /// measured from U, the start node of M (~3.4 km against a DNP of ~490 m), every pair is rejected and the
+        /// location does not decode. This documents why the option exists.
+        /// </summary>
+        [Test]
+        public void Decode_IntermediateLrpProjectedOnLongLine_WithoutOption_MeasuresFromLineStartAndFails()
+        {
+            var network = BuildLongProjectedLineNetwork();
+            var location = BuildLongProjectedLineLocation(network);
+
+            var decoded = ReferencedLineCodec.Decode(location, new Coder(network.Db, new OsmCoderProfile()));
+
+            Assert.IsNull(decoded);
+        }
+
+        private static SyntheticNetwork BuildLongProjectedLineNetwork()
+        {
+            return new SyntheticNetwork()
+                .Node("A", 51.000f, 3.996f)
+                .Node("U", 51.000f, 4.000f) // ~280 m east of A.
+                .Node("V", 51.000f, 4.045f) // ~3.2 km east of U.
+                .Node("C", 51.000f, 4.049f) // ~280 m east of V.
+                .Road("A", "U")
+                .Road("U", "V") // M: long line, LRP2 is projected onto it near V.
+                .Road("V", "C")
+                .Build();
+        }
+
+        private static LineLocation BuildLongProjectedLineLocation(SyntheticNetwork network)
+        {
+            var a = network.Location("A");
+            var u = network.Location("U");
+            var v = network.Location("V");
+            var c = network.Location("C");
+            var p2 = new Coordinate(51.000f, 4.042f); // on M, ~210 m west of V: no node within 40 m.
+            return new LineLocation()
+            {
+                First = Lrp(a, Bearing(a, u),
+                    Coordinate.DistanceEstimateInMeter(a, u) + Coordinate.DistanceEstimateInMeter(u, p2)),
+                Intermediate = new[]
+                {
+                    Lrp(p2, Bearing(u, v),
+                        Coordinate.DistanceEstimateInMeter(p2, v) + Coordinate.DistanceEstimateInMeter(v, c))
+                },
+                Last = Lrp(c, Bearing(c, v), 0),
+                NegativeOffsetPercentage = 0,
+                PositiveOffsetPercentage = 0
+            };
+        }
+
+        #endregion
+
+        #region Defaults
+
+        /// <summary>
+        /// The White Paper options are opt-in: a default profile keeps the original decoder behaviour for existing
+        /// users. The "without option" tests above rely on these defaults.
+        /// </summary>
+        [Test]
+        public void CoderProfile_WhitePaperOptions_AreOffByDefault()
+        {
+            var profile = new OsmCoderProfile();
+
+            Assert.IsFalse(profile.UseProjectionCandidates, "Step 3 projection candidates must be opt-in.");
+            Assert.IsFalse(profile.MeasureLegLengthBetweenLrps, "Step 6 leg length between LRPs must be opt-in.");
+        }
+
+
         #endregion
 
         #region Helpers
